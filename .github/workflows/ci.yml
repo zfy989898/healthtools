@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify citation lock
+        run: node lib/verify-citations.mjs
+      - name: Run unit tests
+        run: node --test
+      - name: Build and run publication gates
+        run: node lib/build.mjs
+        env:
+          # Public publisher id - the same one ads.txt has always declared for healthtools.icu.
+          ADSENSE_PUB: ca-pub-6091770702116786
