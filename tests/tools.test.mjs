@@ -1,0 +1,161 @@
+// Unit tests for the calculator records and their compute() functions.
+// Run with: node --test tests/   (no network, no dependencies)
+
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { join, dirname } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { verifyCitations } from '../lib/verify-citations.mjs'
+
+const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
+const TOOLS_DIR = join(ROOT, 'src/tools')
+
+const modules = await Promise.all(
+  readdirSync(TOOLS_DIR).filter(f => f.endsWith('.mjs')).sort().map(async f => ({
+    file: f,
+    ...(await import(pathToFileURL(join(TOOLS_DIR, f)).href)),
+  }))
+)
+
+const byName = name => {
+  const m = modules.find(x => x.file === `${name}.mjs`)
+  assert.ok(m, `missing tool module ${name}.mjs`)
+  return m
+}
+
+test('every calculator record is complete enough to build a page', () => {
+  assert.equal(new Set(modules.map(m => m.tool.slug)).size, modules.length, 'slugs must be unique')
+  for (const { file, tool, compute } of modules) {
+    assert.equal(typeof compute, 'function', `${file}: exports compute()`)
+    assert.equal(tool.slug, file.replace(/\.mjs$/, ''), `${file}: slug should match the file name`)
+    for (const key of ['name', 'h1', 'intro', 'limitation']) {
+      assert.ok(typeof tool[key] === 'string' && tool[key].length > 0, `${file}: missing ${key}`)
+    }
+    for (const key of ['expression', 'description', 'citation']) {
+      assert.ok(tool.formula?.[key], `${file}: formula.${key} is missing`)
+    }
+    assert.equal(tool.provenance?.verified, true, `${file}: citation record must be verified to publish`)
+    assert.ok(tool.provenance?.checks?.length > 0, `${file}: needs at least one checked PMID`)
+    for (const c of tool.provenance.checks) {
+      assert.match(String(c.pmid), /^\d{7,8}$/, `${file}: implausible PMID ${c.pmid}`)
+    }
+    assert.ok(tool.inputs?.length > 0, `${file}: no inputs`)
+    assert.ok(tool.workedExamples?.length >= 3, `${file}: gate requires at least 3 worked examples`)
+    assert.ok(tool.faq?.length > 0, `${file}: no FAQ entries`)
+    assert.ok(Array.isArray(tool.related), `${file}: related must be an array`)
+  }
+})
+
+test('worked examples compute without error and produce only finite numbers', () => {
+  for (const { file, tool, compute } of modules) {
+    for (const ex of tool.workedExamples) {
+      const r = compute({ ...ex.inputs }, tool.constants)
+      assert.ok(!r.error, `${file}: example "${ex.label}" returned error: ${r.error}`)
+      const walk = (v, path) => {
+        if (typeof v === 'number') assert.ok(Number.isFinite(v), `${file}: "${ex.label}" ${path} = ${v}`)
+        else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`)
+      }
+      walk(r, 'result')
+    }
+  }
+})
+
+test('compute returns an error object instead of throwing on empty inputs', () => {
+  for (const { file, tool, compute } of modules) {
+    const r = compute({}, tool.constants)
+    assert.ok(r && typeof r.error === 'string' && r.error.length > 0, `${file}: empty inputs should produce { error }`)
+  }
+})
+
+test('waist-to-height ratio: 92 cm at 178 cm is 0.52 against the 0.5 boundary', () => {
+  const { compute, tool } = byName('waist-to-height-ratio-calculator')
+  const r = compute({ unit: 'metric', waist: 92, height: 178 }, tool.constants)
+  assert.equal(r.whtr, 0.52)
+  assert.equal(r.status, 'At or above 0.5')
+  assert.equal(r.boundaryWaist, '89 cm')
+  assert.equal(r.waistVsBoundary, '+3 cm')
+  const imperial = compute({ unit: 'imperial', waist: 92 / 2.54, height: 178 / 2.54 }, tool.constants)
+  assert.equal(imperial.whtr, r.whtr, 'a ratio is unit-independent')
+})
+
+test('resting energy expenditure: Mifflin-St Jeor at 70 kg, 175 cm, 30 y', () => {
+  const { compute, tool } = byName('resting-energy-expenditure-calculator')
+  const male = compute({ unit: 'metric', weight: 70, height: 175, age: 30, sex: 'male' }, tool.constants)
+  assert.equal(male.ree, '1649 kcal/day') // 10*70 + 6.25*175 - 5*30 + 5 = 1648.75
+  const female = compute({ unit: 'metric', weight: 70, height: 175, age: 30, sex: 'female' }, tool.constants)
+  assert.equal(female.ree, '1483 kcal/day') // same, with -161 instead of +5 = 1482.75
+})
+
+test('caffeine half-life: exponential decay and time to threshold', () => {
+  const { compute, tool } = byName('caffeine-half-life-calculator')
+  const adult = compute({ dose: 200, profile: 'healthy_adult', interval: 8 }, tool.constants)
+  assert.equal(adult.halfLifeHours, 5)
+  assert.equal(adult.remaining, 66) // 200 * 2^(-8/5) = 65.98
+  assert.equal(adult.sleepHours, 10) // log2(200/50) * 5
+  assert.equal(adult.sensitiveHours, null) // already under 100 mg at 8 h
+  const start = compute({ dose: 200, profile: 'healthy_adult', interval: 0 }, tool.constants)
+  assert.equal(start.remaining, 200)
+  assert.equal(start.sleepHours, 10) // log2(4) * 5
+  assert.equal(start.sensitiveHours, 5) // log2(2) * 5
+  assert.equal(start.morningHours, 2.1) // log2(200/150) * 5 = 2.075
+  const smoker = compute({ dose: 400, profile: 'smoker', interval: 6 }, tool.constants)
+  assert.equal(smoker.halfLifeHours, 2.5)
+  assert.equal(smoker.remaining, 75.8) // 400 * 2^(-6/2.5) = 75.79
+  assert.equal(smoker.sleepHours, 7.5) // log2(8) * 2.5
+})
+
+test('body fat from BMI: Deurenberg 1991, male, BMI 24.5, age 25', () => {
+  const { compute, tool } = byName('body-fat-from-bmi-calculator')
+  const r = compute({ sex: 'male', age: 25, height: 175, weight: 75 }, tool.constants)
+  assert.equal(r.bmi, 24.5)
+  assert.equal(r.bodyFat, 18.9) // 1.20*24.49 + 0.23*25 - 10.8*1 - 5.4 = 18.94
+})
+
+test('US Navy body fat: circumference inputs converted to inches inside the logarithms', () => {
+  const { compute, tool } = byName('us-navy-body-fat-calculator')
+  const male = compute({ sex: 'male', age: 34, height: 178, neck: 38, waist: 92 }, tool.constants)
+  assert.equal(male.bodyFat, 21.7)
+  const female = compute({ sex: 'female', age: 29, height: 165, neck: 32, waist: 78, hip: 98 }, tool.constants)
+  assert.equal(female.bodyFat, 30.7)
+})
+
+test('acute:chronic workload ratio: 100 AU against an 85 AU four-week average is 1.18', () => {
+  const { compute, tool } = byName('acute-chronic-workload-ratio-calculator')
+  const r = compute({ wk1: 100, wk2: 80, wk3: 90, wk4: 70, wk5: '', wk6: '', window: 4 }, tool.constants)
+  assert.equal(r.acute, 100)
+  assert.equal(r.chronic, 85)
+  assert.equal(r.acwr, 1.18)
+  assert.equal(r.weekOnWeek, '25% against week 2')
+})
+
+test('citations.lock.json matches every tool module in this checkout', async () => {
+  const r = await verifyCitations()
+  assert.deepEqual(r.problems, [])
+  assert.equal(r.ok, true)
+  assert.equal(r.checked, modules.length)
+})
+
+test('verifyCitations reports a module edited without refreshing the lock', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'healthtools-lock-'))
+  try {
+    mkdirSync(join(dir, 'src/tools'), { recursive: true })
+    const source = "export const tool = { slug: 'demo', provenance: { verified: true, checks: [{ pmid: '12345678' }] } }\nexport function compute() { return {} }\n"
+    writeFileSync(join(dir, 'src/tools/demo.mjs'), source)
+    const sha256 = createHash('sha256').update(source, 'utf8').digest('hex')
+    writeFileSync(join(dir, 'citations.lock.json'), JSON.stringify({ 'src/tools/demo.mjs': { sha256, pmids: ['12345678'] } }))
+
+    const clean = await verifyCitations({ root: dir })
+    assert.deepEqual(clean.problems, [])
+    assert.equal(clean.ok, true)
+
+    writeFileSync(join(dir, 'src/tools/demo.mjs'), source.replace('return {}', 'return { x: 1 }'))
+    const drifted = await verifyCitations({ root: dir })
+    assert.equal(drifted.ok, false)
+    assert.ok(drifted.problems.some(p => p.includes('does not match locked')), drifted.problems.join('\n'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
