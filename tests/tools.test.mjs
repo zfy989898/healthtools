@@ -131,6 +131,26 @@ test('acute:chronic workload ratio: 100 AU against an 85 AU four-week average is
   assert.equal(r.weekOnWeek, '25% against week 2')
 })
 
+test('heart-rate zones: male gets three methods, female adds Gulati, zones follow Karvonen', () => {
+  const { compute, tool } = byName('heart-rate-zone-calculator')
+  const male = compute({ age: 30, sex: 'male', resting: 60 }, tool.constants)
+  assert.deepEqual(male.rows.map(r => r.hrmax), [187, 192, 190]) // Tanaka, Nes, 220-age
+  assert.ok(!male.rows.some(r => /Gulati/.test(r.method)), 'Gulati row is female-only')
+  assert.equal(male.spread, 5) // 192 - 187
+  const z1 = male.rows[0].zones[0]
+  assert.equal(z1.pctLow, 94) // round(0.5 * 187)
+  assert.equal(z1.pctHigh, 112) // round(0.6 * 187)
+  assert.equal(z1.karLow, 124) // 60 + 0.5 * (187 - 60)
+  assert.equal(z1.karHigh, 136) // 60 + 0.6 * (187 - 60)
+
+  const female = compute({ age: 30, sex: 'female', resting: 60 }, tool.constants)
+  assert.equal(female.rows.length, 4)
+  const gulati = female.rows.find(r => /Gulati/.test(r.method))
+  assert.ok(gulati, 'female rows include the Gulati equation')
+  assert.equal(gulati.hrmax, 180) // 206 - 0.88 * 30 = 179.6
+  assert.equal(female.spread, 12) // 192 - 180
+})
+
 test('citations.lock.json matches every tool module in this checkout', async () => {
   const r = await verifyCitations()
   assert.deepEqual(r.problems, [])
