@@ -52,6 +52,21 @@ blank. `lib/gates.mjs` fails the build unless every page carries an ad loader wh
 id matches `ads.txt` - set `ADSENSE_PUB` in the environment to your own id, or point
 the gate at your own ad policy, before running the build.
 
+## Check and test
+
+```sh
+node lib/verify-citations.mjs   # offline: modules vs citations.lock.json
+node --test                     # unit tests for every calculator record and worked example
+```
+
+`verify-citations` re-hashes each `src/tools/*.mjs` (LF-normalised, so a Windows
+checkout hashes the same as a Linux one) and compares it with `citations.lock.json`.
+Edit a formula or a citation without re-checking the source and refreshing the lock,
+and the check fails before anything ships. CI (`.github/workflows/ci.yml`) runs the
+check, the tests, and the gates-enforced build on every push.
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed between releases.
+
 ## Licence
 
 MIT - see [LICENSE](LICENSE).
