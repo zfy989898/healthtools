@@ -151,6 +151,28 @@ test('heart-rate zones: male gets three methods, female adds Gulati, zones follo
   assert.equal(female.spread, 12) // 192 - 180
 })
 
+test('heart-rate recovery: one-minute fall, 12 bpm boundary and optional second minute', () => {
+  const { compute, tool } = byName('heart-rate-recovery-calculator')
+  const full = compute({ peak: 168, hr1: 152, hr2: 141, resting: 62 }, tool.constants)
+  assert.equal(full.hrr1, '16 bpm') // 168 - 152
+  assert.equal(full.vsCutOff, '16 is 4 bpm above the 12 bpm line.')
+  assert.ok(full.hrRise.includes('106 bpm')) // 168 - 62
+  assert.equal(full.fallInSecondMinute, '11 bpm during the second minute') // 152 - 141
+  assert.equal(full.totalTwoMinutes, '27 bpm from peak to two minutes') // 168 - 141
+
+  const onCutOff = compute({ peak: 168, hr1: 156, resting: 70 }, tool.constants)
+  assert.equal(onCutOff.hrr1, '12 bpm')
+  assert.equal(
+    onCutOff.vsCutOff,
+    '12 is at or below the 12 bpm line, which the source study calls an abnormal value for the recovery of heart rate.',
+  )
+  assert.ok(onCutOff.twoMinuteNote.includes('two-minute reading'))
+  assert.equal(onCutOff.fallInSecondMinute, undefined)
+
+  const swapped = compute({ peak: 168, hr1: 152, hr2: 160, resting: 62 }, tool.constants)
+  assert.match(swapped.error, /cannot be above the one-minute reading/)
+})
+
 test('citations.lock.json matches every tool module in this checkout', async () => {
   const r = await verifyCitations()
   assert.deepEqual(r.problems, [])
