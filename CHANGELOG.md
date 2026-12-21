@@ -9,6 +9,7 @@ Notable changes to healthtools. Dates are the dates the corresponding commits la
 - `tests/tools.test.mjs`: 11 Node tests covering record completeness, worked-example arithmetic, pinned expected results for five calculators, and the citation lock (including a drift fixture).
 - `package.json` with `build`, `verify:citations` and `test` scripts.
 - GitHub Actions workflow (`.github/workflows/ci.yml`): citation check, unit tests, and a gates-enforced build on every push and pull request.
+- Accessibility: every generated page starts with a "Skip to content" link (`.skip-link`) that stays off-screen until focused and jumps to `<main id="main">`, so keyboard and screen-reader users can bypass the site header and navigation.
 
 ### Changed
 - README: document the check and test commands, and link this changelog.
