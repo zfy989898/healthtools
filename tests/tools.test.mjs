@@ -173,6 +173,25 @@ test('heart-rate recovery: one-minute fall, 12 bpm boundary and optional second 
   assert.match(swapped.error, /cannot be above the one-minute reading/)
 })
 
+test('VO2max heart-rate ratio: three factors, age-predicted maximum and error bar', () => {
+  const { compute, tool } = byName('vo2-max-heart-rate-ratio-calculator')
+  const measured = compute({ maxSource: 'measured', hrmax: 192, age: 0, hrrest: 46 }, tool.constants)
+  assert.equal(measured.hrmaxUsed, 192)
+  assert.equal(measured.ratioUsed, 4.17) // 192 / 46 = 4.1739
+  assert.equal(measured.rows.length, 3)
+  assert.equal(measured.rows[0].vo2max, 63.9) // 15.3 * 4.1739 = 63.86
+  assert.equal(measured.rows[0].mets, 18.2) // 63.86 / 3.5 = 18.24
+  const spf = measured.rows.find(r => /Football-player specific factor/.test(r.factor))
+  assert.equal(spf.vo2max, 60.9) // 14.6 * 4.1739 = 60.94
+
+  const predicted = compute({ maxSource: 'tanaka', hrmax: 0, age: 40, hrrest: 58 }, tool.constants)
+  assert.equal(predicted.hrmaxUsed, 180) // 208 - 0.7 * 40
+  assert.ok(predicted.see.includes('4.7 ml/kg/min'))
+
+  const missing = compute({ maxSource: 'measured', hrmax: 0, age: 30, hrrest: 50 }, tool.constants)
+  assert.match(missing.error, /Enter your measured maximum heart rate/)
+})
+
 test('citations.lock.json matches every tool module in this checkout', async () => {
   const r = await verifyCitations()
   assert.deepEqual(r.problems, [])
