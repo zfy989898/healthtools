@@ -65,7 +65,9 @@ Edit a formula or a citation without re-checking the source and refreshing the l
 and the check fails before anything ships. CI (`.github/workflows/ci.yml`) runs the
 check, the tests, and the gates-enforced build on every push.
 
-See [CHANGELOG.md](CHANGELOG.md) for what changed between releases.
+See [CHANGELOG.md](CHANGELOG.md) for what changed between releases, and
+[CONTRIBUTING.md](CONTRIBUTING.md) for how to add or change a calculator and
+what the publication gates require.
 
 ## Licence
 
