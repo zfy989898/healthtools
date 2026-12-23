@@ -29,6 +29,7 @@ The same table, as a browsable page: <https://zfy989898.github.io/healthtools/>.
 - `lib/build.mjs` - generates static pages from those records and stringifies `compute()` into the client.
 - `lib/gates.mjs` - the build fails unless every page passes it: English only, complete metadata, a traceable citation, a word floor, no near-duplicate of another page, reachable from the homepage in three links.
 - `citations.lock.json` - what the citation check last saw at PubMed, for each PMID used.
+- `docs/ARCHITECTURE.md` - how the pieces fit together: build pipeline, gates, sitemap/lastmod hashing, citation lock and CI.
 
 ## How a number gets onto a page
 

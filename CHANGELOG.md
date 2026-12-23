@@ -14,6 +14,7 @@ Notable changes to healthtools. Dates are the dates the corresponding commits la
 ### Changed
 - README: document the check and test commands, and link this changelog.
 - Add `CONTRIBUTING.md`: calculator record fields, provenance rules, the publication gates in `lib/gates.mjs`, the citation lock workflow, local checks and commit conventions.
+- Add `docs/ARCHITECTURE.md`: the build pipeline (`src/tools/*.mjs` → `lib/build.mjs` → `lib/gates.mjs`), sitemap and `lastmod` hashing, `citations.lock.json` with `lib/verify-citations.mjs`, tests and CI, using the real function and constant names.
 
 ## 2026-10-03
 - Inject GA4 (`G-F369JN282K`) into every page head.
