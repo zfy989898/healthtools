@@ -6,7 +6,7 @@ Notable changes to healthtools. Dates are the dates the corresponding commits la
 
 ### Added
 - `lib/verify-citations.mjs`: offline check that every `src/tools/*.mjs` still matches the SHA-256 and PMID list recorded in `citations.lock.json` (hashes are LF-normalised so a Windows checkout verifies the same as a Linux one).
-- `tests/tools.test.mjs`: 14 Node tests covering record completeness, worked-example arithmetic, pinned expected results for the calculators, and the citation lock (including a drift fixture).
+- `tests/tools.test.mjs`: 17 Node tests covering record completeness, worked-example arithmetic, pinned expected results for the calculators, and the citation lock (source hash drift, PMID mismatch, missing module file, module absent from the lock).
 - `package.json` with `build`, `verify:citations` and `test` scripts.
 - GitHub Actions workflow (`.github/workflows/ci.yml`): citation check, unit tests, and a gates-enforced build on every push and pull request.
 - Accessibility: every generated page starts with a "Skip to content" link (`.skip-link`) that stays off-screen until focused and jumps to `<main id="main">`, so keyboard and screen-reader users can bypass the site header and navigation.
