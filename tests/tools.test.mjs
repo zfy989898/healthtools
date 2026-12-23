@@ -1,5 +1,5 @@
 // Unit tests for the calculator records and their compute() functions.
-// Run with: node --test tests/   (no network, no dependencies)
+// Run with: node --test   (no network, no dependencies)
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -199,23 +199,74 @@ test('citations.lock.json matches every tool module in this checkout', async () 
   assert.equal(r.checked, modules.length)
 })
 
-test('verifyCitations reports a module edited without refreshing the lock', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'healthtools-lock-'))
-  try {
-    mkdirSync(join(dir, 'src/tools'), { recursive: true })
-    const source = "export const tool = { slug: 'demo', provenance: { verified: true, checks: [{ pmid: '12345678' }] } }\nexport function compute() { return {} }\n"
-    writeFileSync(join(dir, 'src/tools/demo.mjs'), source)
-    const sha256 = createHash('sha256').update(source, 'utf8').digest('hex')
-    writeFileSync(join(dir, 'citations.lock.json'), JSON.stringify({ 'src/tools/demo.mjs': { sha256, pmids: ['12345678'] } }))
+const DEMO_SOURCE = "export const tool = { slug: 'demo', provenance: { verified: true, checks: [{ pmid: '12345678' }] } }\nexport function compute() { return {} }\n"
+const DEMO_KEY = 'src/tools/demo.mjs'
 
+const shaOf = source => createHash('sha256').update(source, 'utf8').digest('hex')
+
+const makeLockFixture = (files, lock) => {
+  const dir = mkdtempSync(join(tmpdir(), 'healthtools-lock-'))
+  mkdirSync(join(dir, 'src/tools'), { recursive: true })
+  for (const [name, source] of Object.entries(files)) writeFileSync(join(dir, 'src/tools', name), source)
+  writeFileSync(join(dir, 'citations.lock.json'), JSON.stringify(lock))
+  return dir
+}
+
+test('verifyCitations reports a module edited without refreshing the lock', async () => {
+  const dir = makeLockFixture({ 'demo.mjs': DEMO_SOURCE }, { [DEMO_KEY]: { sha256: shaOf(DEMO_SOURCE), pmids: ['12345678'] } })
+  try {
     const clean = await verifyCitations({ root: dir })
     assert.deepEqual(clean.problems, [])
     assert.equal(clean.ok, true)
 
-    writeFileSync(join(dir, 'src/tools/demo.mjs'), source.replace('return {}', 'return { x: 1 }'))
+    writeFileSync(join(dir, 'src/tools/demo.mjs'), DEMO_SOURCE.replace('return {}', 'return { x: 1 }'))
     const drifted = await verifyCitations({ root: dir })
     assert.equal(drifted.ok, false)
     assert.ok(drifted.problems.some(p => p.includes('does not match locked')), drifted.problems.join('\n'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('verifyCitations reports lock PMIDs that differ from provenance.checks', async () => {
+  const dir = makeLockFixture({ 'demo.mjs': DEMO_SOURCE }, { [DEMO_KEY]: { sha256: shaOf(DEMO_SOURCE), pmids: ['87654321'] } })
+  try {
+    const r = await verifyCitations({ root: dir })
+    assert.equal(r.ok, false)
+    const problem = r.problems.find(p => p.includes('PMIDs in provenance.checks'))
+    assert.ok(problem, r.problems.join('\n'))
+    assert.match(problem, /provenance\.checks \(12345678\)/)
+    assert.match(problem, /citations\.lock\.json \(87654321\)/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('verifyCitations reports a lock entry whose module file is missing', async () => {
+  const lock = {
+    [DEMO_KEY]: { sha256: shaOf(DEMO_SOURCE), pmids: ['12345678'] },
+    'src/tools/removed.mjs': { sha256: '0'.repeat(64), pmids: ['11112222'] },
+  }
+  const dir = makeLockFixture({ 'demo.mjs': DEMO_SOURCE }, lock)
+  try {
+    const r = await verifyCitations({ root: dir })
+    assert.equal(r.ok, false)
+    assert.deepEqual(r.problems, ['src/tools/removed.mjs: listed in citations.lock.json but the module file is missing'])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('verifyCitations reports a module that is not listed in the lock', async () => {
+  const extra = "export const tool = { slug: 'extra', provenance: { verified: true, checks: [{ pmid: '23456789' }] } }\nexport function compute() { return {} }\n"
+  const dir = makeLockFixture(
+    { 'demo.mjs': DEMO_SOURCE, 'extra.mjs': extra },
+    { [DEMO_KEY]: { sha256: shaOf(DEMO_SOURCE), pmids: ['12345678'] } },
+  )
+  try {
+    const r = await verifyCitations({ root: dir })
+    assert.equal(r.ok, false)
+    assert.deepEqual(r.problems, ['src/tools/extra.mjs: not listed in citations.lock.json'])
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
